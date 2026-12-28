@@ -107,7 +107,7 @@ func GoogleCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	if frontendURL == "" {
 		frontendURL = "http://localhost:5173"
 	}
-	
+
 	// Append token parameter for frontend auto-login fallback
 	redirectTarget := frontendURL + "?token=" + jwtToken
 	http.Redirect(w, r, redirectTarget, http.StatusTemporaryRedirect)

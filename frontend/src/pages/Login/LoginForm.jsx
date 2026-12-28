@@ -100,7 +100,7 @@ function LoginForm() {
     setLoading(true)
     try {
       // ⚡ Silent background ping to pre-warm Go backend server during the OTP delivery window
-      fetch(`${import.meta.env.VITE_API_URL}/`).catch(() => { });
+      fetch(`${import.meta.env.VITE_API_URL}/`).catch(() => { }); // The silent background ping
 
       const res = await fetch(`${import.meta.env.VITE_API_URL}/auth/send-otp`, {
         method: "POST",

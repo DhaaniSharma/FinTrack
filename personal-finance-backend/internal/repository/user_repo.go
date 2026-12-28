@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"personal-finance-backend/pkg/database"
 	"personal-finance-backend/pkg/crypto"
+	"personal-finance-backend/pkg/database"
 
 	"personal-finance-backend/internal/models"
 )
@@ -121,6 +121,20 @@ func CreateGoogleUser(user *models.User) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+
+	// Encrypt the email and add it into the database
+	if user.Email != "" {
+		encryptedEmail, cryptoErr := crypto.Encrypt(user.Email, userID)
+		if cryptoErr != nil {
+			return userID, cryptoErr
+		}
+		updateQuery := `UPDATE users SET email = $1 WHERE user_id = $2`
+		_, err = database.DB.Exec(context.Background(), updateQuery, encryptedEmail, userID)
+		if err != nil {
+			return userID, err
+		}
+	}
+
 	return userID, nil
 }
 

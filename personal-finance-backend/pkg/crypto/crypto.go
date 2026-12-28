@@ -31,7 +31,7 @@ func LoadMasterKey() error {
 
 // DeriveKey derives a unique 32-byte user-specific encryption key using HKDF
 func DeriveKey(userID int) ([]byte, error) {
-	if len(masterKey) == 0 {
+	if len(masterKey) == 0 { // If the masterKey is not generated then generating the masterKey
 		if err := LoadMasterKey(); err != nil {
 			return nil, err
 		}
@@ -39,7 +39,7 @@ func DeriveKey(userID int) ([]byte, error) {
 
 	// Use user-specific ID to derive a distinct key for each user
 	salt := []byte("zenora-user-salt-" + strconv.Itoa(userID))
-	info := []byte("zenora-user-key-derivation")
+	info := []byte("zenora-user-key-derivation") // This is a bug : Incase, an info is changed, as no other info is stored, it becomes impossible for the backend to decrypt the old data. Fix : Create a Map that stores, the info along with the versions.
 
 	hkdfReader := hkdf.New(sha256.New, masterKey, salt, info)
 
