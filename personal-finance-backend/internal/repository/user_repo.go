@@ -23,7 +23,7 @@ Flow:
 */
 
 func GetUserByEmailOrUsername(identifier string) (*models.User, error) {
-	query := `Select user_id, user_name, email, COALESCE(phone, ''), COALESCE(address, ''), COALESCE(password_hashed, ''), COALESCE(currency, 'USD'), google_id, auth_provider, COALESCE(age, 0) from users where email=$1 or user_name=$1 LIMIT 1`
+	query := `Select user_id, user_name, email, COALESCE(phone, ''), COALESCE(address, ''), COALESCE(password_hashed, ''), COALESCE(currency, 'USD'), google_id, auth_provider, COALESCE(age, 0), key_id from users where email=$1 or user_name=$1 LIMIT 1`
 	row := database.DB.QueryRow(context.Background(), query, identifier)
 
 	var user models.User
@@ -38,11 +38,15 @@ func GetUserByEmailOrUsername(identifier string) (*models.User, error) {
 		&user.GoogleID,
 		&user.AuthProvider,
 		&user.Age,
+		&user.KeyID,
 	)
 	if err != nil {
 		fmt.Printf("Login scan error: %v\n", err)
 		return nil, errors.New("user not found")
 	}
+
+	// Get use the KeyID and get the relevant Wrapped_DEK
+	var key_details models.KeyDetails
 
 	// Decrypt sensitive fields
 	if user.Phone != "" {
@@ -85,13 +89,13 @@ func CreateUser(user *models.User) (int, error) {
 		var cryptErr error
 
 		if user.Phone != "" {
-			encryptedPhone, cryptErr = crypto.Encrypt(user.Phone, userID)
+			encryptedPhone, cryptErr = crypto.EncryptWithEnvelope(user.Phone, userID)
 			if cryptErr != nil {
 				return userID, cryptErr
 			}
 		}
 		if user.Address != "" {
-			encryptedAddress, cryptErr = crypto.Encrypt(user.Address, userID)
+			encryptedAddress, cryptErr = crypto.EncryptWithEnvelope(user.Address, userID)
 			if cryptErr != nil {
 				return userID, cryptErr
 			}
