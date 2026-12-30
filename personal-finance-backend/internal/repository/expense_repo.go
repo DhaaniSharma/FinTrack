@@ -3,10 +3,10 @@ package repository
 import (
 	"context"
 	"fmt"
-	"strings"
 	"personal-finance-backend/internal/models"
-	"personal-finance-backend/pkg/database"
 	"personal-finance-backend/pkg/crypto"
+	"personal-finance-backend/pkg/database"
+	"strings"
 )
 
 func CreateExpense(expense models.Expense) error {
@@ -28,7 +28,7 @@ func CreateExpensesBatch(expenses []models.Expense) error {
 	}
 
 	valueStrings := make([]string, 0, len(expenses))
-	valueArgs := make([]interface{}, 0, len(expenses)*5)
+	valueArgs := make([]any, 0, len(expenses)*5)
 
 	for i, exp := range expenses {
 		encryptedDesc, err := crypto.Encrypt(exp.Description, exp.UserID)
@@ -45,4 +45,3 @@ func CreateExpensesBatch(expenses []models.Expense) error {
 	_, err := database.DB.Exec(context.Background(), query, valueArgs...)
 	return err
 }
-

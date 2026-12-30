@@ -30,7 +30,7 @@ func LoadMasterKey() error {
 }
 
 // DeriveKey derives a unique 32-byte user-specific encryption key using HKDF
-func DeriveKey(userID int) ([]byte, error) {
+func DeriveKeyEncryptionKey(userID int) ([]byte, error) {
 	if len(masterKey) == 0 { // If the masterKey is not generated then generating the masterKey
 		if err := LoadMasterKey(); err != nil {
 			return nil, err
@@ -43,68 +43,149 @@ func DeriveKey(userID int) ([]byte, error) {
 
 	hkdfReader := hkdf.New(sha256.New, masterKey, salt, info)
 
-	userKey := make([]byte, 32) // 32 bytes for AES-256
-	if _, err := io.ReadFull(hkdfReader, userKey); err != nil {
-		return nil, fmt.Errorf("failed to derive user key: %w", err)
+	userKeyEncryptionKey := make([]byte, 32) // 32 bytes for AES-256
+	if _, err := io.ReadFull(hkdfReader, userKeyEncryptionKey); err != nil {
+		return nil, fmt.Errorf("failed to derive user key encryption key: %w", err)
 	}
 
-	return userKey, nil
+	return userKeyEncryptionKey, nil
 }
 
-// Encrypt encrypts a plaintext string using AES-256-GCM and the derived key for the userID
-func Encrypt(plaintext string, userID int) (string, error) {
-	if plaintext == "" {
-		return "", nil
+// Generate the random Data Encryption Key :
+func GenerateRandomDataEncryptionKey() ([]byte, error) {
+	userDataEncryptionKey := make([]byte, 32)
+	_, err := rand.Read(userDataEncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+	return userDataEncryptionKey, nil
+}
+
+// Encrypt the DEK using the KEK
+
+func EncryptUserDataEncryptionKey(userKeyEncryptionKey []byte, userDataEncryptionKey []byte) ([]byte, error) {
+	if len(userDataEncryptionKey) == 0 {
+		return nil, errors.New("DEK cannot be empty")
 	}
 
-	key, err := DeriveKey(userID)
-	if err != nil {
-		return "", err
+	if len(userKeyEncryptionKey) == 0 {
+		return nil, errors.New("KEK cannont be empty")
 	}
 
-	block, err := aes.NewCipher(key)
+	block, err := aes.NewCipher(userKeyEncryptionKey)
 	if err != nil {
-		return "", err
+		return nil, fmt.Errorf("Failed to create cipher block : %w", err)
 	}
 
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return "", err
+		return nil, fmt.Errorf("Failed to create GCM : %w", err)
 	}
 
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
+		return nil, fmt.Errorf("Failed to generate nonce : %w", err)
+	}
+
+	encryptedUserDataEncryptionKey := gcm.Seal(nonce, nonce, userDataEncryptionKey, nil)
+
+	return encryptedUserDataEncryptionKey, nil
+
+}
+
+func DecryptUserDataEncryptionKey(userKeyEncryptionKey []byte, encryptedUserDataEncryptionKey []byte) ([]byte, error) {
+	if len(userKeyEncryptionKey) == 0 {
+		return nil, errors.New("KEK is not found")
+	}
+
+	if len(encryptedUserDataEncryptionKey) == 0 {
+		return nil, errors.New("Encrypted DEK is not found")
+	}
+
+	block, err := aes.NewCipher(userKeyEncryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to create cipher block : %w", err)
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to create GCM : %w", err)
+	}
+
+	nonceSize := gcm.NonceSize()
+	if len(encryptedUserDataEncryptionKey) < nonceSize {
+		return nil, errors.New("Encrypted DEK is shorter than the nonce size")
+	}
+
+	nonce, ciphertext := encryptedUserDataEncryptionKey[:nonceSize], encryptedUserDataEncryptionKey[nonceSize:]
+
+	userDataEncryptionKey, err := gcm.Open(nonce, nonce, ciphertext, nil)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to decrypt or authenticate DEK : %w", err)
+	}
+
+	return userDataEncryptionKey, nil
+
+}
+
+// Encrypt encrypts a plaintext string using AES-256-GCM and the DEK
+func Encrypt(userDataEncryptionKey []byte, plaintext string) (string, error) {
+	// There is no problem with empty text, cause, if the user intentionally enters one we need to allow that.
+	if len(userDataEncryptionKey) == 0 {
+		return "", errors.New("DEK cannot be empty")
+	}
+
+	block, err := aes.NewCipher(userDataEncryptionKey)
+	if err != nil {
+		return "", fmt.Errorf("Failed to create block : %w", err)
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", fmt.Errorf("Failed to create GCM : %w", err)
+	}
+
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", fmt.Errorf("Failed to create nonce : %w", err)
 	}
 
 	ciphertext := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
 	return base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
-// Decrypt decrypts an AES-256-GCM encrypted base64 string using the derived key for the userID
-func Decrypt(cryptoText string, userID int) (string, error) {
+// Decrypt decrypts an AES-256-GCM encrypted base64 string using the DEK
+func Decrypt(cryptoText string, encryptedUserDataEncryptionKey []byte, userKeyEncryptionKey []byte) (string, error) {
 	if cryptoText == "" {
-		return "", nil
+		return "", errors.New("Cipher text cannot be empty")
 	}
 
-	key, err := DeriveKey(userID)
+	if len(encryptedUserDataEncryptionKey) == 0 {
+		return "", errors.New("Encrypted DEK cannot be empty")
+	}
+
+	if len(userKeyEncryptionKey) == 0 {
+		return "", errors.New("KEK cannot be empty")
+	}
+
+	userDataEncryptionKey, err := DecryptUserDataEncryptionKey(userKeyEncryptionKey, encryptedUserDataEncryptionKey)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Cannot decrypt the DEK : %w", err)
 	}
 
 	data, err := base64.StdEncoding.DecodeString(cryptoText)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Failed to convert the string to byte : %w", err)
 	}
 
-	block, err := aes.NewCipher(key)
+	block, err := aes.NewCipher(userDataEncryptionKey)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Failed to create block : %w", err)
 	}
 
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Failed to create GCM : %w", err)
 	}
 
 	nonceSize := gcm.NonceSize()
@@ -115,7 +196,7 @@ func Decrypt(cryptoText string, userID int) (string, error) {
 	nonce, ciphertext := data[:nonceSize], data[nonceSize:]
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Failed to decrypt the data : %w", err)
 	}
 
 	return string(plaintext), nil
