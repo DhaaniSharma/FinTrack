@@ -131,8 +131,8 @@ func DecryptUserDataEncryptionKey(userKeyEncryptionKey []byte, encryptedUserData
 // Encrypt encrypts a plaintext string using AES-256-GCM and the DEK
 func Encrypt(userDataEncryptionKey []byte, plaintext string) (string, error) {
 	// There is no problem with empty text, cause, if the user intentionally enters one we need to allow that.
-	if len(userDataEncryptionKey) == 0 {
-		return "", errors.New("DEK cannot be empty")
+	if len(userDataEncryptionKey) != 32 || len(userDataEncryptionKey) == 0 {
+		return "", errors.New("No proper DEK found")
 	}
 
 	block, err := aes.NewCipher(userDataEncryptionKey)
@@ -164,8 +164,8 @@ func Decrypt(cryptoText string, encryptedUserDataEncryptionKey []byte, userKeyEn
 		return "", errors.New("Encrypted DEK cannot be empty")
 	}
 
-	if len(userKeyEncryptionKey) == 0 {
-		return "", errors.New("KEK cannot be empty")
+	if len(userKeyEncryptionKey) == 0 || len(userKeyEncryptionKey) != 32 {
+		return "", errors.New("Proper KEK is not found")
 	}
 
 	userDataEncryptionKey, err := DecryptUserDataEncryptionKey(userKeyEncryptionKey, encryptedUserDataEncryptionKey)
@@ -200,4 +200,39 @@ func Decrypt(cryptoText string, encryptedUserDataEncryptionKey []byte, userKeyEn
 	}
 
 	return string(plaintext), nil
+}
+
+// Create the Encrypt Functions, that does all the necessary steps for the encryption :
+
+type EnvelopePayload struct {
+	CipherText                     string
+	EncryptedUserDataEncryptionKey []byte
+}
+
+func EncrypWithEnvelope(userID int, plaintext string) (*EnvelopePayload, error) {
+	userKeyEncryptionKey, err := DeriveKeyEncryptionKey(userID)
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't create KEK : %w", err)
+	}
+
+	userDataEncryptionKey, err := GenerateRandomDataEncryptionKey()
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't create DEK : %w", err)
+	}
+
+	ciphertext, err := Encrypt(userDataEncryptionKey, plaintext)
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't create CipherText : %w", err)
+	}
+
+	encryptedUserDataEncryptionKey, err := EncryptUserDataEncryptionKey(userKeyEncryptionKey, userDataEncryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't create Encrypted DEK : %w", err)
+	}
+
+	return &EnvelopePayload{
+		CipherText:                     ciphertext,
+		EncryptedUserDataEncryptionKey: encryptedUserDataEncryptionKey,
+	}, nil
+
 }
