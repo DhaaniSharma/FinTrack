@@ -119,7 +119,7 @@ func DecryptUserDataEncryptionKey(userKeyEncryptionKey []byte, encryptedUserData
 
 	nonce, ciphertext := encryptedUserDataEncryptionKey[:nonceSize], encryptedUserDataEncryptionKey[nonceSize:]
 
-	userDataEncryptionKey, err := gcm.Open(nonce, nonce, ciphertext, nil)
+	userDataEncryptionKey, err := gcm.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to decrypt or authenticate DEK : %w", err)
 	}
