@@ -236,3 +236,17 @@ func EncrypWithEnvelope(userID int, plaintext string) (*EnvelopePayload, error) 
 	}, nil
 
 }
+
+func DecryptWithEnvelope(cipherText string, encryptedUserDataEncryptionKey []byte, userID int) (string, error) {
+	userKeyEncryptionKey, err := DeriveKeyEncryptionKey(userID)
+	if err != nil {
+		return "", fmt.Errorf("Couldn't derive the KEK : %w", err)
+	}
+
+	res, err := Decrypt(cipherText, encryptedUserDataEncryptionKey, userKeyEncryptionKey)
+	if err != nil {
+		return "", fmt.Errorf("Couldn't decrypt the cipher text: %w", err)
+	}
+
+	return res, nil
+}
