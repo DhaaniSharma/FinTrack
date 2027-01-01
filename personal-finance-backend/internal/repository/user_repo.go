@@ -154,9 +154,16 @@ func CreateGoogleUser(user *models.User) (int, error) {
 		return 0, err
 	}
 
+	var keyDetails models.KeyDetails
+
+	encryptedUserDataEncryptionKey, err := crypto.CraeteUserDataEncryptionKey(userID)
+	if err != nil {
+		return 0, fmt.Errorf("Creation of Encrypted DEK failed : %w", err)
+	}
+
 	// Encrypt the email and add it into the database
 	if user.Email != "" {
-		encryptedEmail, cryptoErr := crypto.Encrypt(user.Email, userID)
+		encryptedEmail, cryptoErr := crypto.EncryptWithEnvelope(userID, user.Email, encryptedUserDataEncryptionKey)
 		if cryptoErr != nil {
 			return userID, cryptoErr
 		}
@@ -165,6 +172,16 @@ func CreateGoogleUser(user *models.User) (int, error) {
 		if err != nil {
 			return userID, err
 		}
+	}
+
+	// Insert the details into the user_keys database :
+	keyDetails.EncryptedUserDataEncryptionKey = encryptedUserDataEncryptionKey
+	keyDetails.KekVersion = 1
+
+	query = `Insert into user_keys (user_id,encrypted_DEK,key_version) values ($1,$2,$3) returning key_id`
+	err = database.DB.QueryRow(context.Background(), query, userID, keyDetails.EncryptedUserDataEncryptionKey, keyDetails.KekVersion).Scan(&keyDetails.KeyID)
+	if err != nil {
+		return 0, fmt.Errorf("Database insertion error : %w", err)
 	}
 
 	return userID, nil
