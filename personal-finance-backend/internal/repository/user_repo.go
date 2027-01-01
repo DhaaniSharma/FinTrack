@@ -125,6 +125,17 @@ func CreateUser(user *models.User) (int, error) {
 		}
 	}
 
+	// 3. Add the row in the user_keys, table in the database :
+	var keyDetails models.KeyDetails
+	keyDetails.EncryptedUserDataEncryptionKey = encryptedUserDataEncryptionKey
+	keyDetails.KekVersion = 1
+
+	query = `Insert into user_keys (user_id,encrypted_DEK,key_version) values ($1,$2,$3) returning key_id`
+	err = database.DB.QueryRow(context.Background(), query, userID, keyDetails.EncryptedUserDataEncryptionKey, keyDetails.KekVersion).Scan(&keyDetails.KeyID)
+	if err != nil {
+		return 0, fmt.Errorf("Database insertion error : %w", err)
+	}
+
 	return userID, nil
 }
 
