@@ -53,7 +53,26 @@ func CreateInvestmentsBatch(investments []models.Investment) error {
 	valueArgs := make([]interface{}, 0, len(investments)*4)
 
 	for i, inv := range investments {
-		encryptedAsset, err := crypto.Encrypt(inv.AssetType, inv.UserID)
+		query := `Select key_id from users where user_id = $1`
+		row := database.DB.QueryRow(context.Background(), query, inv.UserID)
+
+		var keyDetails models.KeyDetails
+		err := row.Scan(
+			&keyDetails.KeyID,
+		)
+		if err != nil {
+			return fmt.Errorf("Couldn't fetch the key_id : %w", err)
+		}
+
+		query = `Select encrypted_DEK from user_keys where key_id = $1`
+		row = database.DB.QueryRow(context.Background(), query, keyDetails.KeyID)
+		err = row.Scan(
+			&keyDetails.EncryptedUserDataEncryptionKey,
+		)
+		if err != nil {
+			return fmt.Errorf("Couldn't fetch the Encrypted DEK : %w: ", err)
+		}
+		encryptedAsset, err := crypto.EncryptWithEnvelope(inv.UserID, inv.AssetType, keyDetails.EncryptedUserDataEncryptionKey)
 		if err != nil {
 			return err
 		}
@@ -76,11 +95,31 @@ func GetInvestments(userID int) ([]models.Investment, error) {
 	}
 	defer rows.Close()
 
+	query = `Select key_id from users where user_id = $1`
+	row := database.DB.QueryRow(context.Background(), query, userID)
+
+	var keyDetails models.KeyDetails
+	err = row.Scan(
+		&keyDetails.KeyID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't fetch the key_id : %w", err)
+	}
+
+	query = `Select encrypted_DEK from user_keys where key_id = $1`
+	row = database.DB.QueryRow(context.Background(), query, keyDetails.KeyID)
+	err = row.Scan(
+		&keyDetails.EncryptedUserDataEncryptionKey,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't fetch the Encrypted DEK : %w: ", err)
+	}
+
 	var invs []models.Investment
 	for rows.Next() {
 		var i models.Investment
 		if err := rows.Scan(&i.ID, &i.UserID, &i.AssetType, &i.Amount, &i.InvestmentDate); err == nil {
-			if dec, errDec := crypto.Decrypt(i.AssetType, userID); errDec == nil {
+			if dec, errDec := crypto.DecryptWithEnvelope(i.AssetType, keyDetails.EncryptedUserDataEncryptionKey, userID); errDec == nil {
 				i.AssetType = dec
 			}
 			invs = append(invs, i)
