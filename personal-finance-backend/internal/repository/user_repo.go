@@ -48,14 +48,26 @@ func GetUserByEmailOrUsername(identifier string) (*models.User, error) {
 	// Get use the KeyID and get the relevant Wrapped_DEK
 	var key_details models.KeyDetails
 
+	query = `Select key_id, encrypted_DEK, kek_version from user_keys where key_id = $1 LIMIT 1`
+	row = database.DB.QueryRow(context.Background(), query, user.KeyID)
+
+	err = row.Scan(
+		&key_details.KeyID,
+		&key_details.EncryptedUserDataEncryptionKey,
+		&key_details.KekVersion,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("Key not found : %w", err)
+	}
+
 	// Decrypt sensitive fields
 	if user.Phone != "" {
-		if dec, err := crypto.Decrypt(user.Phone, user.UserID); err == nil {
+		if dec, err := crypto.DecryptWithEnvelope(user.Phone, key_details.EncryptedUserDataEncryptionKey, user.UserID); err == nil {
 			user.Phone = dec
 		}
 	}
 	if user.Address != "" {
-		if dec, err := crypto.Decrypt(user.Address, user.UserID); err == nil {
+		if dec, err := crypto.DecryptWithEnvelope(user.Address, key_details.EncryptedUserDataEncryptionKey, user.UserID); err == nil {
 			user.Address = dec
 		}
 	}

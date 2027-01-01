@@ -204,37 +204,43 @@ func Decrypt(cryptoText string, encryptedUserDataEncryptionKey []byte, userKeyEn
 
 // Create the Encrypt Functions, that does all the necessary steps for the encryption :
 
-type EnvelopePayload struct {
-	CipherText                     string
-	EncryptedUserDataEncryptionKey []byte
-}
-
-func EncrypWithEnvelope(userID int, plaintext string) (*EnvelopePayload, error) {
+func CraeteUserDataEncryptionKey(userID int) ([]byte, error) {
+	// Get the KEK
 	userKeyEncryptionKey, err := DeriveKeyEncryptionKey(userID)
 	if err != nil {
-		return nil, fmt.Errorf("Couldn't create KEK : %w", err)
+		return nil, fmt.Errorf("Umable to generate the KEK : %w", err)
 	}
-
+	// Generate the DEK
 	userDataEncryptionKey, err := GenerateRandomDataEncryptionKey()
 	if err != nil {
-		return nil, fmt.Errorf("Couldn't create DEK : %w", err)
+		return nil, fmt.Errorf("Unable to generate the DEK : %w", err)
+	}
+	// Encrypt the DEK using KEK
+	encryptedUserDataEncryptionKey, err := EncryptUserDataEncryptionKey(userKeyEncryptionKey, userDataEncryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("Unable to encrypt the DEK : %w", err)
+	}
+	// Return the Encrypted DEK
+
+	return encryptedUserDataEncryptionKey, nil
+}
+func EncrypWithEnvelope(userID int, plaintext string, encryptedUserDataEncryptionKey []byte) (string, error) {
+	userKeyEncryptionKey, err := DeriveKeyEncryptionKey(userID)
+	if err != nil {
+		return "", fmt.Errorf("Couldn't create KEK : %w", err)
+	}
+
+	userDataEncryptionKey, err := DecryptUserDataEncryptionKey(userKeyEncryptionKey, encryptedUserDataEncryptionKey)
+	if err != nil {
+		return "", fmt.Errorf("Couldn't decrypt DEK : %w", err)
 	}
 
 	ciphertext, err := Encrypt(userDataEncryptionKey, plaintext)
 	if err != nil {
-		return nil, fmt.Errorf("Couldn't create CipherText : %w", err)
+		return "", fmt.Errorf("Couldn't create CipherText : %w", err)
 	}
 
-	encryptedUserDataEncryptionKey, err := EncryptUserDataEncryptionKey(userKeyEncryptionKey, userDataEncryptionKey)
-	if err != nil {
-		return nil, fmt.Errorf("Couldn't create Encrypted DEK : %w", err)
-	}
-
-	return &EnvelopePayload{
-		CipherText:                     ciphertext,
-		EncryptedUserDataEncryptionKey: encryptedUserDataEncryptionKey,
-	}, nil
-
+	return ciphertext, nil
 }
 
 func DecryptWithEnvelope(cipherText string, encryptedUserDataEncryptionKey []byte, userID int) (string, error) {
