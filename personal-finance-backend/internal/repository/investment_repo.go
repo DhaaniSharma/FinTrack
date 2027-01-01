@@ -84,8 +84,8 @@ func CreateInvestmentsBatch(investments []models.Investment) error {
 		valueArgs = append(valueArgs, inv.UserID, encryptedAsset, inv.Amount, inv.InvestmentDate)
 	}
 
-	query := fmt.Sprintf("INSERT INTO investments (user_id, asset_type, amount, investment_date) VALUES %s", strings.Join(valueStrings, ","))
-	_, err := database.DB.Exec(context.Background(), query, valueArgs...)
+	query = fmt.Sprintf("INSERT INTO investments (user_id, asset_type, amount, investment_date) VALUES %s", strings.Join(valueStrings, ","))
+	_, err = database.DB.Exec(context.Background(), query, valueArgs...)
 	return err
 }
 
