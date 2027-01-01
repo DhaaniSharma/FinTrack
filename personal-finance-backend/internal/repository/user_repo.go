@@ -95,19 +95,24 @@ func CreateUser(user *models.User) (int, error) {
 		return 0, err
 	}
 
+	encryptedUserDataEncryptionKey, err := crypto.CraeteUserDataEncryptionKey(userID)
+	if err != nil {
+		return 0, fmt.Errorf("Creation of Encrypted DEK failed : %w", err)
+	}
+
 	// 2. Encrypt and update phone/address if present
 	if user.Phone != "" || user.Address != "" {
 		var encryptedPhone, encryptedAddress string
 		var cryptErr error
 
 		if user.Phone != "" {
-			encryptedPhone, cryptErr = crypto.EncryptWithEnvelope(user.Phone, userID)
+			encryptedPhone, cryptErr = crypto.EncryptWithEnvelope(userID, user.Phone, encryptedUserDataEncryptionKey)
 			if cryptErr != nil {
 				return userID, cryptErr
 			}
 		}
 		if user.Address != "" {
-			encryptedAddress, cryptErr = crypto.EncryptWithEnvelope(user.Address, userID)
+			encryptedAddress, cryptErr = crypto.EncryptWithEnvelope(userID, user.Address, encryptedUserDataEncryptionKey)
 			if cryptErr != nil {
 				return userID, cryptErr
 			}

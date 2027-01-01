@@ -224,7 +224,7 @@ func CraeteUserDataEncryptionKey(userID int) ([]byte, error) {
 
 	return encryptedUserDataEncryptionKey, nil
 }
-func EncrypWithEnvelope(userID int, plaintext string, encryptedUserDataEncryptionKey []byte) (string, error) {
+func EncryptWithEnvelope(userID int, plaintext string, encryptedUserDataEncryptionKey []byte) (string, error) {
 	userKeyEncryptionKey, err := DeriveKeyEncryptionKey(userID)
 	if err != nil {
 		return "", fmt.Errorf("Couldn't create KEK : %w", err)
