@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 
 	"personal-finance-backend/internal/models"
 
@@ -82,6 +83,8 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setTokenCookie(w, token) // Write secure HttpOnly Cookie
+
 	response := map[string]interface{}{
 		"message": "Login successful",
 		"token":   token,
@@ -90,6 +93,68 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
 }
+
+type OTPLoginRequest struct {
+	Email string `json:"email"`
+}
+
+func OTPLoginHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req OTPLoginRequest
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	user, err := repository.GetUserByEmailOrUsername(req.Email)
+	if err != nil {
+		// User does not exist! Automatically register/sign up the user
+		username := req.Email
+		for i, char := range req.Email {
+			if char == '@' {
+				username = req.Email[:i]
+				break
+			}
+		}
+
+		newUser := models.User{
+			UserName: username,
+			Email:    req.Email,
+			Currency: "USD",
+		}
+
+		userID, createErr := repository.CreateUser(&newUser)
+		if createErr != nil {
+			http.Error(w, "Failed to automatically register user: "+createErr.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		user = &newUser
+		user.UserID = userID
+	}
+
+	token, err := GenerateJWT(user.UserID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	setTokenCookie(w, token) // Write secure HttpOnly Cookie
+
+	response := map[string]interface{}{
+		"message": "Login successful",
+		"token":   token,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
 
 func ProfileHandler(w http.ResponseWriter, r *http.Request) {
 	// Get user_id from context :
@@ -110,4 +175,73 @@ func ProfileHandler(w http.ResponseWriter, r *http.Request) {
 
 	json.NewEncoder(w).Encode(response)
 
+}
+
+func setTokenCookie(w http.ResponseWriter, token string) {
+	// For secure same-site subdomain sharing, use SameSite=Lax and Secure=true
+	secure := true
+
+	cookieDomain := os.Getenv("COOKIE_DOMAIN")
+	// Normalize domain format to allow wildcard subdomain sharing in all browsers
+	if cookieDomain == "api.zenoraapp.in" || cookieDomain == "app.zenoraapp.in" ||
+		cookieDomain == "https://app.zenoraapp.in" || cookieDomain == "https://api.zenoraapp.in" ||
+		cookieDomain == "zenoraapp.in" {
+		cookieDomain = ".zenoraapp.in"
+	}
+	if cookieDomain == "" && os.Getenv("ENV") != "development" {
+		cookieDomain = ".zenoraapp.in"
+	}
+
+	cookie := &http.Cookie{
+		Name:     "token",
+		Value:    token,
+		Path:     "/",
+		MaxAge:   7 * 24 * 60 * 60, // 7 days in seconds
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	}
+
+	if cookieDomain != "" {
+		cookie.Domain = cookieDomain
+	}
+
+	http.SetCookie(w, cookie)
+}
+
+func LogoutHandler(w http.ResponseWriter, r *http.Request) {
+	cookieDomain := os.Getenv("COOKIE_DOMAIN")
+	if cookieDomain == "api.zenoraapp.in" || cookieDomain == "app.zenoraapp.in" ||
+		cookieDomain == "https://app.zenoraapp.in" || cookieDomain == "https://api.zenoraapp.in" ||
+		cookieDomain == "zenoraapp.in" {
+		cookieDomain = ".zenoraapp.in"
+	}
+	if cookieDomain == "" && os.Getenv("ENV") != "development" {
+		cookieDomain = ".zenoraapp.in"
+	}
+
+	cookie := &http.Cookie{
+		Name:     "token",
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1, // Instantly expire cookie
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	}
+
+	if cookieDomain != "" {
+		cookie.Domain = cookieDomain
+	}
+
+	http.SetCookie(w, cookie)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"message":"Logged out successfully"}`))
+}
+
+func HealthHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"status":"healthy"}`))
 }

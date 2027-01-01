@@ -14,4 +14,5 @@ type User struct {
 	AuthProvider   string    `json:"auth_provider"`
 	Age            int       `json:"age"`
 	CreatedAt      time.Time `json:"created_at"`
+	KeyID          int       `json:"key_id"`
 }

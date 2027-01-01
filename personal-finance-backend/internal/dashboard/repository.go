@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"context"
+	"fmt"
 	"personal-finance-backend/internal/models"
+	"personal-finance-backend/pkg/crypto"
 	"personal-finance-backend/pkg/database"
 )
 
@@ -36,8 +38,8 @@ func GetExpenseBreakdown(userID int) (map[string]float64, error) {
 
 func GetFinancialMetrics(userID int) (map[string]float64, error) {
 	metrics := map[string]float64{
-		"total_income": 0,
-		"total_expenses": 0,
+		"total_income":      0,
+		"total_expenses":    0,
 		"total_investments": 0,
 		"monthly_burn_rate": 0,
 	}
@@ -48,7 +50,7 @@ func GetFinancialMetrics(userID int) (map[string]float64, error) {
 	_ = database.DB.QueryRow(context.Background(), "SELECT COALESCE(SUM(amount), 0) FROM incomes WHERE user_id=$1", userID).Scan(&tIncome)
 	_ = database.DB.QueryRow(context.Background(), "SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE user_id=$1", userID).Scan(&tExp)
 	_ = database.DB.QueryRow(context.Background(), "SELECT COALESCE(SUM(amount), 0) FROM investments WHERE user_id=$1", userID).Scan(&tInv)
-	
+
 	// Burn rate: expenses over the last 30 days
 	burnQuery := "SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE user_id=$1 AND expense_date >= CURRENT_DATE - INTERVAL '30 days'"
 	_ = database.DB.QueryRow(context.Background(), burnQuery, userID).Scan(&burnRate)
@@ -113,13 +115,34 @@ func GetRecentActivity(userID int, limit int) ([]models.Activity, error) {
 	}
 	defer rows.Close()
 
+	query = `Select key_id from users where user_id = $1`
+	row := database.DB.QueryRow(context.Background(), query, userID)
+
+	var keyDetails models.KeyDetails
+	err = row.Scan(
+		&keyDetails.KeyID,
+	)
+	if err != nil {
+		return []models.Activity{}, fmt.Errorf("Couldn't fetch the key_id : %w", err)
+	}
+
+	query = `Select encrypted_DEK from user_keys where key_id = $1`
+	row = database.DB.QueryRow(context.Background(), query, keyDetails.KeyID)
+	err = row.Scan(
+		&keyDetails.EncryptedUserDataEncryptionKey,
+	)
+	if err != nil {
+		return []models.Activity{}, fmt.Errorf("Couldn't fetch the Encrypted DEK : %w: ", err)
+	}
 	var activities []models.Activity
 	for rows.Next() {
 		var a models.Activity
 		if err := rows.Scan(&a.ID, &a.Type, &a.Description, &a.Category, &a.Amount, &a.Date); err == nil {
+			if dec, errDec := crypto.DecryptWithEnvelope(a.Description, keyDetails.EncryptedUserDataEncryptionKey, userID); errDec == nil {
+				a.Description = dec
+			}
 			activities = append(activities, a)
 		}
 	}
 	return activities, nil
 }
-
