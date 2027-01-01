@@ -238,7 +238,7 @@ func GetUserByID(userID int) (*models.User, error) {
 		}
 	}
 	if user.Address != "" {
-		if dec, err := crypto.Decrypt(user.Address, keyDetails.EncryptedUserDataEncryptionKey, userID); err == nil {
+		if dec, err := crypto.DecryptWithEnvelope(user.Address, keyDetails.EncryptedUserDataEncryptionKey, userID); err == nil {
 			user.Address = dec
 		}
 	}

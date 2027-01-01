@@ -3,18 +3,40 @@ package repository
 import (
 	"context"
 	"fmt"
-	"strings"
 	"personal-finance-backend/internal/models"
-	"personal-finance-backend/pkg/database"
 	"personal-finance-backend/pkg/crypto"
+	"personal-finance-backend/pkg/database"
+	"strings"
 )
 
 func CreateInvestment(investment models.Investment) error {
-	encryptedAsset, err := crypto.Encrypt(investment.AssetType, investment.UserID)
+	query := `Select key_id from users where user_id = $1`
+	row := database.DB.QueryRow(context.Background(), query, investment.UserID)
+
+	var keyDetails models.KeyDetails
+	err := row.Scan(
+		&keyDetails.KeyID,
+	)
+	if err != nil {
+		return fmt.Errorf("Couldn't fetch the key_id : %w", err)
+	}
+
+	query = `Select encrypted_DEK from user_keys where key_id = $1`
+	row = database.DB.QueryRow(context.Background(), query, keyDetails.KeyID)
+	err = row.Scan(
+		&keyDetails.EncryptedUserDataEncryptionKey,
+	)
+	if err != nil {
+		return fmt.Errorf("Couldn't fetch the Encrypted DEK : %w: ", err)
+	}
+
+	// Store the encrypted Asset into the database :
+
+	encryptedAsset, err := crypto.EncryptWithEnvelope(investment.UserID, investment.AssetType, keyDetails.EncryptedUserDataEncryptionKey)
 	if err != nil {
 		return err
 	}
-	query := `INSERT INTO investments (user_id, asset_type, amount, investment_date) VALUES ($1, $2, $3, $4)`
+	query = `INSERT INTO investments (user_id, asset_type, amount, investment_date) VALUES ($1, $2, $3, $4)`
 	_, err = database.DB.Exec(context.Background(), query, investment.UserID, encryptedAsset, investment.Amount, investment.InvestmentDate)
 	return err
 }
@@ -46,7 +68,6 @@ func CreateInvestmentsBatch(investments []models.Investment) error {
 	return err
 }
 
-
 func GetInvestments(userID int) ([]models.Investment, error) {
 	query := `SELECT id, user_id, asset_type, amount, COALESCE(investment_date::TEXT, '') FROM investments WHERE user_id=$1 ORDER BY investment_date DESC`
 	rows, err := database.DB.Query(context.Background(), query, userID)
@@ -67,4 +88,3 @@ func GetInvestments(userID int) ([]models.Investment, error) {
 	}
 	return invs, nil
 }
-
