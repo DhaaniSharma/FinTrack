@@ -191,7 +191,7 @@ func CreateGoogleUser(user *models.User) (int, error) {
 func GetUserByID(userID int) (*models.User, error) {
 
 	query := `
-	 Select user_id, user_name, email, COALESCE(phone, ''), COALESCE(address, ''), COALESCE(password_hashed, ''), COALESCE(currency, 'USD'), google_id, auth_provider, COALESCE(age, 0), created_at
+	 Select user_id, user_name, email, COALESCE(phone, ''), COALESCE(address, ''), COALESCE(password_hashed, ''), COALESCE(currency, 'USD'), google_id, auth_provider, COALESCE(age, 0), created_at, key_id
 	 from users where user_id=$1
 	`
 
@@ -211,20 +211,34 @@ func GetUserByID(userID int) (*models.User, error) {
 		&user.AuthProvider,
 		&user.Age,
 		&user.CreatedAt,
+		&user.KeyID,
 	)
 
 	if err != nil {
 		return nil, err
 	}
 
+	var keyDetails models.KeyDetails
+
+	query = `Select encrypted_DEK from user_keys where key_id = $1 `
+	row = database.DB.QueryRow(context.Background(), query, user.KeyID)
+
+	err = row.Scan(
+		&keyDetails.EncryptedUserDataEncryptionKey,
+	)
+
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't find the key_id : %w", err)
+	}
+
 	// Decrypt sensitive fields
 	if user.Phone != "" {
-		if dec, err := crypto.Decrypt(user.Phone, userID); err == nil {
+		if dec, err := crypto.DecryptWithEnvelope(user.Phone, keyDetails.EncryptedUserDataEncryptionKey, userID); err == nil {
 			user.Phone = dec
 		}
 	}
 	if user.Address != "" {
-		if dec, err := crypto.Decrypt(user.Address, userID); err == nil {
+		if dec, err := crypto.Decrypt(user.Address, keyDetails.EncryptedUserDataEncryptionKey, userID); err == nil {
 			user.Address = dec
 		}
 	}
