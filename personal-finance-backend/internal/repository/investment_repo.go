@@ -42,6 +42,27 @@ func CreateInvestment(investment models.Investment) error {
 }
 
 func CreateInvestmentsBatch(investments []models.Investment) error {
+
+	userID := investments[0].UserID
+	query := `Select key_id from users where user_id = $1`
+	row := database.DB.QueryRow(context.Background(), query, userID)
+
+	var keyDetails models.KeyDetails
+	err := row.Scan(
+		&keyDetails.KeyID,
+	)
+	if err != nil {
+		return fmt.Errorf("Couldn't fetch the key_id : %w", err)
+	}
+
+	query = `Select encrypted_DEK from user_keys where key_id = $1`
+	row = database.DB.QueryRow(context.Background(), query, keyDetails.KeyID)
+	err = row.Scan(
+		&keyDetails.EncryptedUserDataEncryptionKey,
+	)
+	if err != nil {
+		return fmt.Errorf("Couldn't fetch the Encrypted DEK : %w: ", err)
+	}
 	if len(investments) == 0 {
 		return nil
 	}
@@ -53,25 +74,6 @@ func CreateInvestmentsBatch(investments []models.Investment) error {
 	valueArgs := make([]interface{}, 0, len(investments)*4)
 
 	for i, inv := range investments {
-		query := `Select key_id from users where user_id = $1`
-		row := database.DB.QueryRow(context.Background(), query, inv.UserID)
-
-		var keyDetails models.KeyDetails
-		err := row.Scan(
-			&keyDetails.KeyID,
-		)
-		if err != nil {
-			return fmt.Errorf("Couldn't fetch the key_id : %w", err)
-		}
-
-		query = `Select encrypted_DEK from user_keys where key_id = $1`
-		row = database.DB.QueryRow(context.Background(), query, keyDetails.KeyID)
-		err = row.Scan(
-			&keyDetails.EncryptedUserDataEncryptionKey,
-		)
-		if err != nil {
-			return fmt.Errorf("Couldn't fetch the Encrypted DEK : %w: ", err)
-		}
 		encryptedAsset, err := crypto.EncryptWithEnvelope(inv.UserID, inv.AssetType, keyDetails.EncryptedUserDataEncryptionKey)
 		if err != nil {
 			return err
